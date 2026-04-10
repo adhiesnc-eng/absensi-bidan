@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Sistem Presensi Bidan - Puskesmas Sampanahan</title>
+    
+    <!-- PWA Meta Tags -->
+    <meta name="theme-color" content="#7c3aed">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Bidan Sampanahan">
+    
+    <link rel="manifest" href='data:application/json,{"name":"Sistem Presensi Bidan","short_name":"Presensi Bidan","start_url":".","display":"standalone","background_color":"#ffffff","theme_color":"#7c3aed","orientation":"portrait","icons":[{"src":"https://cdn-icons-png.flaticon.com/512/3063/3063204.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}'>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    
+    <style>
+        :root {
+            --primary: #7c3aed;
+            --primary-light: #ede9fe;
+            --accent: #f43f5e;
+            --bg: #f8fafc;
+        }
+
+        html, body { 
+            height: 100% !important; 
+            overflow: hidden !important; 
+            overscroll-behavior: none; 
+            -webkit-tap-highlight-color: transparent;
+            margin: 0 !important;
+            padding: 0 !important;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: var(--bg);
+        }
+
+        .app-container { 
+            max-width: 450px; 
+            margin: 0 auto; 
+            background: white; 
+            height: 100vh; 
+            height: -webkit-fill-available;
+            position: relative; 
+            box-shadow: 0 0 50px rgba(0,0,0,0.05); 
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            z-index: 10;
+        }
+
+        .scrollable-content {
+            flex: 1;
+            overflow-y: auto;
+            padding-bottom: 120px;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+        }
+        .scrollable-content::-webkit-scrollbar { display: none; }
+
+        .view-content { display: none; animation: slideUp 0.4s cubic-bezier(0, 0, 0.2, 1); height: 100%; }
+        .view-content.active { display: block; }
+        
+        @keyframes slideUp { 
+            from { opacity: 0; transform: translateY(20px); } 
+            to { opacity: 1; transform: translateY(0); } 
+        }
+
+        @keyframes slideFromBottom {
+            from { transform: translateY(100%); }
+            to { transform: translateY(0); }
+        }
+        
+        .setting-panel-content { 
+            max-height: 0; 
+            overflow: hidden; 
+            transition: max-height 0.4s ease-out; 
+        }
+        .setting-panel-content.open { 
+            max-height: 5000px; 
+            transition: max-height 0.8s ease-in; 
+            overflow-y: visible;
+        }
+        .chevron-icon { transition: transform 0.3s ease; }
+        .chevron-icon.rotate { transform: rotate(180deg); }
+
+        .switch { position: relative; display: inline-block; width: 38px; height: 20px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #e2e8f0; transition: .3s; border-radius: 20px; }
+        .slider:before { position: absolute; content: ""; height: 14px; width: 14px; left: 3px; bottom: 3px; background-color: white; transition: .3s; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        input:checked + .slider { background-color: var(--primary); }
+        input:checked + .slider:before { transform: translateX(18px); }
+
+        .editor-table { border-collapse: collapse; width: 100%; font-size: 10px; }
+        .editor-table th, .editor-table td { border: 1px solid #f1f5f9; text-align: center; }
+        .editor-table th { background: #f8fafc; padding: 12px 6px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em; }
+        
+        .cell-P { background-color: #f5f3ff !important; color: #7c3aed !important; }
+        .cell-S { background-color: #fffbeb !important; color: #d97706 !important; }
+        .cell-M { background-color: #eff6ff !important; color: #2563eb !important; }
+        .cell-L { background-color: #fff1f2 !important; color: #e11d48 !important; }
+        .cell-V { background-color: #f0fdf4 !important; color: #16a34a !important; }
+        .text-sunday { color: #f43f5e !important; }
+
+        .editor-table select { 
+            background: transparent; border: none; outline: none; width: 100%; 
+            text-align: center; font-weight: 700; cursor: pointer; padding: 10px 0;
+            appearance: none;
+        }
+        
+        .sticky-col { 
+            position: sticky; left: 0; background: white !important; z-index: 10; 
+            min-width: 100px; text-align: left !important; padding-left: 14px !important; 
+            border-right: 2px solid #f1f5f9; font-weight: 700; color: #334155;
+        }
+
+        #toast { 
+            visibility: hidden; min-width: 200px; background-color: #1e293b; color: #fff; 
+            text-align: center; border-radius: 16px; padding: 12px 20px; position: fixed; z-index: 999; 
+            left: 50%; bottom: 100px; font-size: 12px; font-weight: 600; box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            transform: translate(-50%, 20px); transition: all 0.3s; opacity: 0;
+        }
+        #toast.show { visibility: visible; transform: translate(-50%, 0); opacity: 1; }
+
+        .loading-overlay { position: fixed; inset: 0; background: rgba(255,255,255,0.9); z-index: 1000; display: none; flex-direction: column; align-items: center; justify-content: center; backdrop-filter: blur(4px); }
+        .login-gradient { background: linear-gradient(135deg, #7c3aed 0%, #c026d3 100%); }
+        
+        .chat-scroll { height: calc(100vh - 220px); overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+        .chat-bubble { position: relative; max-width: 85%; padding: 10px 14px; border-radius: 20px; font-size: 13px; line-height: 1.4; }
+        .chat-me { background: var(--primary); color: white; align-self: flex-end; border-bottom-right-radius: 4px; box-shadow: 0 4px 15px rgba(124, 58, 237, 0.2); }
+        .chat-other { background: white; color: #1e293b; align-self: flex-start; border-bottom-left-radius: 4px; border: 1px solid #e2e8f0; }
+        .chat-status { font-size: 10px; margin-top: 4px; display: flex; align-items: center; justify-content: flex-end; gap: 3px; opacity: 0.8; }
+        .chat-action-btn { font-size: 10px; opacity: 0.5; cursor: pointer; padding: 2px 4px; }
+
+        /* Bottom Sheet Modal */
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); backdrop-filter: blur(4px); z-index: 500; display: none; align-items: flex-end; justify-content: center; }
+        .modal-card { 
+            background: white; 
+            width: 100%; 
+            max-width: 450px; 
+            border-radius: 32px 32px 0 0; 
+            padding: 30px 24px 40px 24px; 
+            box-shadow: 0 -10px 40px rgba(0,0,0,0.1); 
+            animation: slideFromBottom 0.3s ease-out;
+        }
+
+        .btn-plus-chat { width: 44px; height: 44px; border-radius: 14px; background: #f1f5f9; display: flex; items-center; justify-content: center; font-size: 20px; color: #64748b; transition: all 0.2s; border: none; outline: none; }
+        .btn-plus-chat:active { transform: scale(0.9); background: #e2e8f0; }
+    </style>
+</head>
+<body>
+
+<div id="loading" class="loading-overlay">
+    <div class="w-12 h-12 border-4 border-violet-600 border-t-transparent rounded-full animate-spin mb-4"></div>
+    <p class="font-bold text-violet-700 text-xs uppercase tracking-widest text-center">Sinkronisasi Cloud...</p>
+</div>
+
+<div class="app-container" id="app">
+    <div id="toast"><span id="toast-msg">Tersimpan</span></div>
+
+    <!-- MODAL STATUS PASIEN (BOTTOM SHEET) -->
+    <div id="modal-patient" class="modal-overlay" onclick="if(event.target === this) closePatientModal()">
+        <div class="modal-card">
+            <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-6"></div>
+            <h3 class="font-extrabold text-slate-800 text-lg mb-4 tracking-tight">🩺 Laporan Pasien Baru</h3>
+            <div class="space-y-4">
+                <input type="text" id="pst-nama" placeholder="Nama Pasien" class="w-full bg-slate-50 border-2 border-slate-100 p-4 rounded-2xl text-xs font-bold outline-none focus:border-violet-400 transition-all">
+                <div class="grid grid-cols-2 gap-3">
+                    <input type="text" id="pst-usia" placeholder="Usia (Tahun)" class="w-full bg-slate-50 border-2 border-slate-100 p-4 rounded-2xl text-xs font-bold outline-none focus:border-violet-400 transition-all">
+                    <input type="text" id="pst-gds" placeholder="GDS / TD" class="w-full bg-slate-50 border-2 border-slate-100 p-4 rounded-2xl text-xs font-bold outline-none focus:border-violet-400 transition-all">
+                </div>
+                <textarea id="pst-kondisi" placeholder="Keluhan Utama / Diagnosa" class="w-full bg-slate-50 border-2 border-slate-100 p-4 rounded-2xl text-xs font-bold outline-none focus:border-violet-400 h-24 transition-all"></textarea>
+                <div class="flex gap-3 pt-2">
+                    <button onclick="closePatientModal()" class="flex-1 bg-slate-100 text-slate-500 font-bold py-4 rounded-2xl text-xs transition-all hover:bg-slate-200">Batal</button>
+                    <button onclick="sendPatientStatus()" class="flex-1 bg-violet-600 text-white font-bold py-4 rounded-2xl text-xs shadow-lg shadow-violet-200 active:scale-95 transition-all">Kirim Laporan</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="scrollable-content" id="main-scroll">
+        <!-- ================= BERANDA & LOGIN ================= -->
+        <div id="view-home" class="view-content active">
+            <div class="login-gradient p-8 pt-16 rounded-b-[50px] text-white relative shadow-2xl overflow-hidden text-center">
+                <div class="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full blur-2xl"></div>
+                <div class="flex justify-between items-start z-10 relative text-left">
+                    <div class="flex items-center gap-4">
+                        <div class="relative group">
+                            <div id="user-avatar" class="w-14 h-14 rounded-2xl bg-white/20 flex items-center justify-center border border-white/30 backdrop-blur-md shadow-xl text-2xl font-bold">👩‍⚕️</div>
+                            <div onclick="logout()" id="logout-btn" class="absolute -bottom-1 -right-1 bg-white text-violet-600 w-6 h-6 rounded-lg flex items-center justify-center text-[10px] shadow-lg cursor-pointer hidden">🔄</div>
+                        </div>
+                        <div>
+                            <p class="text-[9px] uppercase font-bold tracking-[0.2em] opacity-80 text-white/70">PKM Sampanahan</p>
+                            <h2 id="user-display-name" class="text-lg font-extrabold truncate tracking-tight">Selamat Datang</h2>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <h1 id="clock" class="text-2xl font-extrabold tracking-tighter leading-none">00:00</h1>
+                        <p id="date-label" class="text-[10px] font-medium opacity-80 mt-1 uppercase">Memuat...</p>
+                    </div>
+                </div>
+                <div class="mt-10 mb-6 inline-flex items-center gap-2 bg-black/20 px-5 py-2.5 rounded-2xl border border-white/10">
+                    <span id="shift-icon" class="text-base">☀️</span>
+                    <span id="shift-label" class="text-[11px] font-extrabold uppercase">Shift Memuat</span>
+                </div>
+            </div>
+
+            <div class="px-6 -mt-8 relative z-20 space-y-6">
+                <!-- LOGIN SECTION -->
+                <div id="section-login" class="bg-white rounded-[35px] p-8 shadow-xl border border-slate-100 text-center">
+                    <div class="w-16 h-16 bg-violet-50 rounded-3xl flex items-center justify-center text-3xl mx-auto mb-6 shadow-inner border border-violet-100">🤱</div>
+                    <h3 class="font-extrabold text-slate-800 text-sm uppercase tracking-wider mb-2">Login Bidan</h3>
+                    <p class="text-slate-400 text-[10px] mb-8 font-medium">Pilih identitas Anda untuk akses presensi.</p>
+                    <div class="space-y-4">
+                        <div class="relative">
+                            <select id="select-onboarding" class="w-full bg-slate-50 border-2 border-slate-100 px-6 py-4 rounded-3xl text-sm font-bold outline-none appearance-none transition-all focus:border-violet-400 text-slate-700 text-center">
+                                <option value="">Memuat data...</option>
+                            </select>
+                            <div class="absolute right-6 top-1/2 -translate-y-1/2 pointer-events-none text-slate-300">▼</div>
+                        </div>
+                        <button onclick="lockAccount()" class="w-full bg-violet-600 text-white font-extrabold py-5 rounded-3xl text-[11px] uppercase shadow-xl active:scale-[0.98]">🔒 Masuk Sekarang</button>
+                    </div>
+                </div>
+
+                <!-- JADWAL (AKORDEON) -->
+                <div id="section-planned-schedule" class="bg-white rounded-[30px] shadow-xl border border-slate-100 hidden overflow-hidden">
+                    <div onclick="togglePlannedSchedule()" class="flex justify-between items-center p-6 cursor-pointer hover:bg-slate-50 transition-all">
+                        <h3 class="font-extrabold text-slate-800 text-[11px] uppercase tracking-widest flex items-center gap-3">📋 Jadwal Hari Ini</h3>
+                        <span id="icon-planned-schedule" class="chevron-icon text-slate-400">▼</span>
+                    </div>
+                    <div id="planned-schedule-container" class="setting-panel-content">
+                        <div class="px-6 pb-6 text-center">
+                            <button onclick="openScanModal();" class="w-full bg-violet-600 text-white py-3.5 rounded-2xl text-[10px] font-extrabold uppercase mb-5 shadow-lg shadow-violet-100 active:scale-95">🤱 Scan Presensi</button>
+                            <div id="planned-schedule-list" class="divide-y divide-slate-50 text-left"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SUDAH HADIR -->
+                <div id="section-actual-duty" class="bg-emerald-50/40 rounded-[30px] p-6 border border-emerald-100 hidden">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="font-extrabold text-slate-800 text-[11px] uppercase tracking-widest">✅ Sudah Hadir</h3>
+                        <span class="text-emerald-500 animate-pulse text-[9px] font-bold uppercase bg-white px-2 py-0.5 rounded-full shadow-sm">Live</span>
+                    </div>
+                    <div id="current-duty-list" class="space-y-3"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================= REKAP ================= -->
+        <div id="view-rekap" class="view-content">
+            <div class="bg-violet-900 p-8 pt-16 text-white flex justify-between items-end shadow-lg">
+                <div>
+                    <h2 class="text-2xl font-extrabold tracking-tighter uppercase italic">Laporan</h2>
+                    <p class="text-[11px] font-bold opacity-70 uppercase tracking-widest" id="rekap-month-label"></p>
+                </div>
+                <button onclick="exportToExcel('rekap')" class="bg-white/10 p-3 rounded-2xl border border-white/20 active:scale-90 transition-all">📥</button>
+            </div>
+            <div class="p-4 space-y-6">
+                <div class="bg-white rounded-[32px] shadow-xl border border-slate-100 overflow-hidden">
+                    <div id="rekap-table-container" class="overflow-x-auto"></div>
+                </div>
+                <div class="space-y-3">
+                    <h4 class="px-2 font-extrabold text-slate-800 text-[11px] uppercase tracking-widest flex items-center gap-2"><span class="w-1.5 h-6 bg-violet-600 rounded-full"></span> Arsip Riwayat</h4>
+                    <div id="rekap-archive-list" class="grid grid-cols-1 gap-2"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================= CHAT ================= -->
+        <div id="view-chat" class="view-content">
+            <div id="chat-auth-container" class="p-10 pt-32 flex flex-col items-center justify-center space-y-8 text-center">
+                <div class="w-28 h-28 bg-violet-100 rounded-[40px] flex items-center justify-center text-5xl shadow-inner border border-violet-200 mx-auto">💬</div>
+                <input type="password" id="chat-pin-input" class="w-full max-w-[220px] bg-slate-50 border-2 border-slate-100 p-5 rounded-3xl text-center text-2xl font-extrabold focus:border-violet-400 outline-none" placeholder="••••">
+                <button onclick="verifyChatPin()" class="w-full max-w-[220px] bg-violet-600 text-white font-extrabold py-5 rounded-3xl text-[11px] uppercase shadow-xl active:scale-95">Buka Chat</button>
+            </div>
+            <div id="chat-protected-content" class="hidden flex flex-col h-full bg-slate-50 relative">
+                <div class="bg-white p-5 pt-16 flex justify-between items-center border-b shadow-sm sticky top-0 z-30">
+                    <h2 class="text-xs font-extrabold uppercase tracking-widest text-slate-700">Live Koordinasi</h2>
+                    <button onclick="logoutChat()" class="p-2 text-slate-400 bg-slate-50 rounded-xl transition-all hover:bg-rose-50">🚪</button>
+                </div>
+                <div id="chat-container" class="chat-scroll flex-1"></div>
+                <div class="p-4 bg-white border-t flex items-center gap-3 pb-24 shadow-[0_-5px_20px_rgba(0,0,0,0.02)]">
+                    <button onclick="openPatientModal()" class="btn-plus-chat">⊕</button>
+                    <input type="text" id="chat-input" placeholder="Tulis pesan..." class="flex-1 bg-slate-100 p-4 rounded-2xl text-xs font-semibold outline-none focus:ring-2 focus:ring-violet-200 transition-all">
+                    <button id="send-chat-btn" onclick="sendMessage()" class="bg-violet-600 text-white w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg active:scale-90 transition-all">➤</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================= PENGATURAN (SETTINGS) ================= -->
+        <div id="view-settings" class="view-content">
+            <div id="settings-auth-container" class="p-10 pt-32 flex flex-col items-center justify-center space-y-8 text-center">
+                <div class="w-28 h-28 bg-slate-100 rounded-[40px] flex items-center justify-center text-5xl shadow-inner border border-slate-200 mx-auto">⚙️</div>
+                <input type="password" id="settings-pin-input" maxlength="4" class="w-full max-w-[220px] bg-slate-50 border-2 border-slate-100 p-5 rounded-3xl text-center text-4xl font-extrabold outline-none focus:border-violet-400 transition-all" placeholder="••••">
+                <button onclick="verifySettingsPin()" class="w-full max-w-[220px] bg-slate-800 text-white font-extrabold py-5 rounded-3xl text-[11px] uppercase shadow-xl active:scale-95 transition-all">Verifikasi Admin</button>
+            </div>
+
+            <div id="settings-protected-content" class="hidden h-full overflow-y-auto">
+                <div class="bg-slate-800 p-8 pt-16 text-white flex justify-between items-end shadow-xl sticky top-0 z-30">
+                    <h2 class="text-2xl font-extrabold uppercase tracking-tighter italic">Pengaturan</h2>
+                    <button onclick="logoutSettings()" class="bg-white/10 p-3 rounded-2xl transition-all">🚪</button>
+                </div>
+                
+                <div class="p-6 space-y-4">
+                    <!-- Panel 1: Editor Jadwal -->
+                    <div class="bg-white rounded-3xl shadow-md border border-slate-100 overflow-hidden">
+                        <div onclick="togglePanel('panel-editor-jadwal')" class="flex items-center justify-between p-6 cursor-pointer hover:bg-slate-50 transition-all">
+                            <div class="flex items-center gap-4"><span class="text-2xl">📅</span><h4 class="font-extrabold text-[12px] uppercase text-slate-700">Editor Jadwal</h4></div>
+                            <span id="icon-panel-editor-jadwal" class="chevron-icon text-slate-400">▼</span>
+                        </div>
+                        <div id="panel-editor-jadwal" class="setting-panel-content">
+                            <div class="px-3 pb-6 pt-2">
+                                <div class="px-3 mb-4"><input type="text" id="search-schedule-input" oninput="renderScheduleEditor()" placeholder="Cari bidan..." class="w-full bg-slate-50 border-2 border-slate-100 px-5 py-4 rounded-2xl text-xs font-bold focus:border-violet-400 outline-none uppercase transition-all"></div>
+                                <div id="editor-jadwal-container" class="overflow-x-auto border-t border-b border-slate-50 mb-4"></div>
+                                <div class="p-2 space-y-3 text-center">
+                                    <button onclick="saveFullConfigCloud()" class="w-full bg-violet-600 text-white py-4 rounded-2xl font-extrabold text-[10px] uppercase shadow-lg active:scale-95 transition-all">💾 Simpan Jadwal</button>
+                                    <button onclick="exportToExcel('schedule')" class="w-full bg-emerald-50 text-emerald-600 border border-emerald-100 py-4 rounded-2xl font-bold text-[10px] uppercase">📥 Download Jadwal (.XLS)</button>
+                                    <button onclick="resetScheduleTable()" class="w-full text-rose-500 font-bold py-2 text-[10px] uppercase">Hapus Semua Jadwal</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Panel 2: Daftar Bidan -->
+                    <div class="bg-white rounded-3xl shadow-md border border-slate-100 overflow-hidden">
+                        <div onclick="togglePanel('panel-bidan')" class="flex items-center justify-between p-6 cursor-pointer hover:bg-slate-50 transition-all">
+                            <div class="flex items-center gap-4"><span class="text-2xl">👩‍⚕️</span><h4 class="font-extrabold text-[12px] uppercase text-slate-700">Daftar Bidan</h4></div>
+                            <span id="icon-panel-bidan" class="chevron-icon text-slate-400">▼</span>
+                        </div>
+                        <div id="panel-bidan" class="setting-panel-content">
+                            <div class="px-6 pb-6 pt-2 space-y-4">
+                                <div id="list-officers" class="space-y-2.5"></div>
+                                <div class="flex gap-3 mt-4">
+                                    <input type="text" id="input-officer" placeholder="Nama..." class="flex-1 bg-slate-50 border-2 p-4 rounded-2xl text-xs font-bold uppercase focus:border-violet-400 outline-none">
+                                    <button onclick="addOfficer()" class="bg-violet-600 text-white px-6 rounded-2xl text-[10px] font-extrabold">TAMBAH</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Panel 3: Jam Shift -->
+                    <div class="bg-white rounded-3xl shadow-md border border-slate-100 overflow-hidden">
+                        <div onclick="togglePanel('panel-jam')" class="flex items-center justify-between p-6 cursor-pointer hover:bg-slate-50 transition-all">
+                            <div class="flex items-center gap-4"><span class="text-2xl">⏰</span><h4 class="font-extrabold text-[12px] uppercase text-slate-700">Jam Shift</h4></div>
+                            <span id="icon-panel-jam" class="chevron-icon text-slate-400">▼</span>
+                        </div>
+                        <div id="panel-jam" class="setting-panel-content">
+                            <div class="px-6 pb-6 pt-2 space-y-4">
+                                <div class="grid grid-cols-2 gap-4">
+                                    <div><label class="text-[9px] font-bold text-violet-500 uppercase mb-1 block">Pagi Mulai</label><input type="time" id="cfg-shift-pagi-start" class="w-full border-2 p-3 rounded-2xl text-sm font-bold bg-slate-50"></div>
+                                    <div><label class="text-[9px] font-bold text-violet-500 uppercase mb-1 block">Pagi Akhir</label><input type="time" id="cfg-shift-pagi-end" class="w-full border-2 p-3 rounded-2xl text-sm font-bold bg-slate-50"></div>
+                                </div>
+                                <div class="grid grid-cols-2 gap-4 border-t pt-4">
+                                    <div><label class="text-[9px] font-bold text-amber-500 uppercase mb-1 block">Siang Mulai</label><input type="time" id="cfg-shift-siang-start" class="w-full border-2 p-3 rounded-2xl text-sm font-bold bg-slate-50"></div>
+                                    <div><label class="text-[9px] font-bold text-amber-500 uppercase mb-1 block">Siang Akhir</label><input type="time" id="cfg-shift-siang-end" class="w-full border-2 p-3 rounded-2xl text-sm font-bold bg-slate-50"></div>
+                                </div>
+                                <div class="grid grid-cols-2 gap-4 border-t pt-4">
+                                    <div><label class="text-[9px] font-bold text-blue-500 uppercase mb-1 block">Malam Mulai</label><input type="time" id="cfg-shift-malam-start" class="w-full border-2 p-3 rounded-2xl text-sm font-bold bg-slate-50"></div>
+                                    <div><label class="text-[9px] font-bold text-blue-500 uppercase mb-1 block">Malam Akhir</label><input type="time" id="cfg-shift-malam-end" class="w-full border-2 p-3 rounded-2xl text-sm font-bold bg-slate-50"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Panel 4: Keamanan & QR -->
+                    <div class="bg-white rounded-3xl shadow-md border border-slate-100 overflow-hidden">
+                        <div onclick="togglePanel('panel-keamanan')" class="flex items-center justify-between p-6 cursor-pointer hover:bg-slate-50 transition-all">
+                            <div class="flex items-center gap-4"><span class="text-2xl">🔐</span><h4 class="font-extrabold text-[12px] uppercase text-slate-700">Keamanan & QR</h4></div>
+                            <span id="icon-panel-keamanan" class="chevron-icon text-slate-400">▼</span>
+                        </div>
+                        <div id="panel-keamanan" class="setting-panel-content">
+                            <div class="px-6 pb-6 pt-2 space-y-6">
+                                <div><label class="text-[9px] font-bold text-slate-400 uppercase mb-1 block">Data Validasi QR</label><input type="text" id="cfg-qr-data" class="w-full bg-slate-50 border-2 p-4 rounded-2xl text-sm font-bold focus:border-violet-400 outline-none" oninput="updateQRPreview(this.value)"></div>
+                                <div class="bg-slate-50 p-6 rounded-[32px] flex flex-col items-center border-2 border-dashed border-slate-200">
+                                    <div id="qr-preview-container" class="bg-white p-4 rounded-3xl shadow-xl border border-slate-100 transform transition-transform hover:scale-105">
+                                        <img id="qr-preview-img" src="" alt="QR" class="w-36 h-36">
+                                    </div>
+                                    <p class="text-[8px] font-bold text-slate-400 mt-5 uppercase tracking-widest italic">Tahan gambar untuk simpan</p>
+                                </div>
+                                <div class="grid grid-cols-2 gap-4">
+                                    <div><label class="text-[9px] font-bold text-slate-400 uppercase mb-1 block">PIN Admin</label><input type="password" id="cfg-admin-pin" maxlength="4" class="w-full bg-slate-50 border-2 p-4 rounded-2xl text-lg font-black text-center focus:border-violet-400 outline-none"></div>
+                                    <div><label class="text-[9px] font-bold text-slate-400 uppercase mb-1 block">PIN Chat</label><input type="text" id="cfg-chat-pin" class="w-full bg-slate-50 border-2 p-4 rounded-2xl text-sm font-bold text-center focus:border-violet-400 outline-none"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Panel 5: Tarif -->
+                    <div class="bg-white rounded-3xl shadow-md border border-slate-100 overflow-hidden">
+                        <div onclick="togglePanel('panel-tarif')" class="flex items-center justify-between p-6 cursor-pointer hover:bg-slate-50 transition-all">
+                            <div class="flex items-center gap-4"><span class="text-2xl">💰</span><h4 class="font-extrabold text-[12px] uppercase text-slate-700">Tarif Insentif</h4></div>
+                            <span id="icon-panel-tarif" class="chevron-icon text-slate-400">▼</span>
+                        </div>
+                        <div id="panel-tarif" class="setting-panel-content">
+                            <div class="px-6 pb-6 pt-2 grid grid-cols-2 gap-6">
+                                <div><label class="text-[9px] font-extrabold text-slate-400 uppercase mb-2 block">Biasa (Rp)</label><input type="number" id="cfg-rate-biasa" class="w-full bg-slate-50 border-2 p-4 rounded-2xl text-sm font-black focus:border-violet-400 outline-none"></div>
+                                <div><label class="text-[9px] font-extrabold text-slate-400 uppercase mb-2 block">Libur (Rp)</label><input type="number" id="cfg-rate-besar" class="w-full bg-slate-50 border-2 p-4 rounded-2xl text-sm font-black focus:border-violet-400 outline-none"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Panel 6: GPS Radius -->
+                    <div class="bg-white rounded-3xl shadow-md border border-slate-100 overflow-hidden">
+                        <div onclick="togglePanel('panel-gps')" class="flex items-center justify-between p-6 cursor-pointer hover:bg-slate-50 transition-all">
+                            <div class="flex items-center gap-4"><span class="text-2xl">📍</span><h4 class="font-extrabold text-[12px] uppercase text-slate-700">Validasi Lokasi</h4></div>
+                            <span id="icon-panel-gps" class="chevron-icon text-slate-400">▼</span>
+                        </div>
+                        <div id="panel-gps" class="setting-panel-content">
+                            <div class="px-6 pb-6 pt-2 space-y-5">
+                                <div class="flex justify-between items-center bg-slate-50 p-4 rounded-2xl border border-slate-100 shadow-sm"><p class="text-xs font-bold text-slate-600 uppercase tracking-tighter">Aktifkan Pembatasan Jarak</p><label class="switch"><input type="checkbox" id="cfg-gps-toggle"><span class="slider"></span></label></div>
+                                <div class="grid grid-cols-2 gap-4">
+                                    <div><label class="text-[9px] font-bold text-slate-400 uppercase mb-1 block">Latitude</label><input type="text" id="cfg-gps-lat" placeholder="-3.1234" class="w-full border-2 p-4 rounded-2xl text-xs font-bold bg-slate-50"></div>
+                                    <div><label class="text-[9px] font-bold text-slate-400 uppercase mb-1 block">Longitude</label><input type="text" id="cfg-gps-lng" placeholder="114.1234" class="w-full border-2 p-4 rounded-2xl text-xs font-bold bg-slate-50"></div>
+                                </div>
+                                <div><label class="text-[9px] font-bold text-slate-400 uppercase mb-1 block">Radius Toleransi (Meter)</label><input type="number" id="cfg-gps-radius" placeholder="100" class="w-full border-2 p-4 rounded-2xl text-sm font-black bg-slate-50 outline-none"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Panel 7: Hari Libur -->
+                    <div class="bg-white rounded-3xl shadow-md border border-slate-100 overflow-hidden">
+                        <div onclick="togglePanel('panel-libur')" class="flex items-center justify-between p-6 cursor-pointer hover:bg-slate-50 transition-all">
+                            <div class="flex items-center gap-4"><span class="text-2xl">🗓️</span><h4 class="font-extrabold text-[12px] uppercase text-slate-700">Libur Puskesmas</h4></div>
+                            <span id="icon-panel-libur" class="chevron-icon text-slate-400">▼</span>
+                        </div>
+                        <div id="panel-libur" class="setting-panel-content">
+                            <div class="px-6 pb-6 pt-2 space-y-4">
+                                <div id="list-holidays" class="space-y-2.5"></div>
+                                <div class="flex gap-3 mt-4">
+                                    <input type="date" id="input-holiday" class="flex-1 border-2 bg-slate-50 p-4 rounded-2xl text-xs font-bold focus:border-violet-400 outline-none">
+                                    <button onclick="addHoliday()" class="bg-emerald-600 text-white px-6 rounded-2xl text-[10px] font-extrabold uppercase shadow-lg">Tambah</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button onclick="saveFullConfigCloud()" class="w-full bg-violet-600 text-white py-6 rounded-[32px] font-extrabold text-[12px] uppercase shadow-2xl active:scale-95 transition-all mt-6 mb-24 shadow-violet-200">💾 SIMPAN SELURUH PERUBAHAN</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================= PROFILE ================= -->
+        <div id="view-account" class="view-content">
+             <div class="bg-violet-900 p-8 pt-16 text-white pb-20"><h2 class="text-2xl font-extrabold tracking-tighter uppercase italic text-center">Profil Akun</h2></div>
+             <div class="px-6 -mt-10">
+                 <div class="bg-white rounded-[40px] p-8 shadow-xl border border-slate-100 text-center space-y-6">
+                     <div class="flex justify-center"><div id="account-view-avatar" class="w-28 h-28 rounded-[40px] bg-violet-50 text-violet-600 flex items-center justify-center text-5xl border-4 border-white shadow-inner">👩‍⚕️</div></div>
+                     <h3 id="account-view-name" class="text-xl font-extrabold text-slate-800 uppercase tracking-tight tracking-tighter">Guest</h3>
+                     <button onclick="logout()" class="w-full bg-rose-50 text-rose-500 py-5 rounded-3xl font-extrabold text-[11px] uppercase border border-rose-100 transition-all hover:bg-rose-100 active:scale-95">🔓 Keluar dari Akun</button>
+                 </div>
+             </div>
+        </div>
+    </div>
+
+    <!-- NAVBAR -->
+    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[450px] bg-white/90 backdrop-blur-xl border-t border-slate-100 flex justify-around items-center h-22 shadow-[0_-15px_50px_rgba(0,0,0,0.05)] px-6 z-50 rounded-t-[35px]">
+        <button onclick="showView('home')" id="nav-home" class="nav-btn flex flex-col items-center gap-1.5 text-slate-300 active transition-all group">
+            <span class="text-2xl group-active:scale-110 transition-all">🏠</span><span class="text-[9px] font-extrabold uppercase tracking-widest">Home</span>
+        </button>
+        <button onclick="showView('rekap')" id="nav-rekap" class="nav-btn flex flex-col items-center gap-1.5 text-slate-300 transition-all group">
+            <span class="text-2xl font-bold">📊</span><span class="text-[9px] font-extrabold uppercase tracking-widest">Rekap</span>
+        </button>
+        <div onclick="openScanModal()" class="relative -mt-14 group">
+            <div class="bg-violet-600 w-[72px] h-[72px] rounded-[28px] flex items-center justify-center border-[6px] border-white shadow-2xl text-white text-3xl active:scale-90 login-gradient shadow-violet-200">🤱</div>
+        </div>
+        <button onclick="showView('chat')" id="nav-chat" class="nav-btn flex flex-col items-center gap-1.5 text-slate-300 transition-all relative group">
+            <span class="text-2xl group-active:scale-110 transition-all">💬</span><span class="text-[9px] font-extrabold uppercase tracking-widest">Chat</span>
+            <div id="chat-badge" class="absolute top-0 right-0 w-3 h-3 bg-rose-500 rounded-full border-2 border-white hidden badge-new"></div>
+        </button>
+        <button onclick="showView('settings')" id="nav-settings" class="nav-btn flex flex-col items-center gap-1.5 text-slate-300 transition-all group">
+            <span class="text-2xl">⚙️</span><span class="text-[9px] font-extrabold uppercase tracking-widest">Atur</span>
+        </button>
+    </nav>
+</div>
+
+<script>
+    // --- KONFIGURASI DAN DATABASE ---
+    var WEB_APP_URL = "https://script.google.com/macros/s/AKfycby4LIQqDACRT2KR0kRhq1ett3Do40K1Rc70ttk_44my80irh9SIqdtGh6NRQkmdokE/exec";
+    var db = {
+        activeUser: localStorage.getItem('presensi_user') || null,
+        activeGender: localStorage.getItem('presensi_gender') || 'female',
+        isSettingsAuth: localStorage.getItem('is_admin_auth') === 'true',
+        isChatAuth: localStorage.getItem('is_chat_auth') === 'true',
+        isEditingChatId: null,
+        lastReadChatCount: parseInt(localStorage.getItem('last_chat_count')) || 0,
+        officers: [], logs: [], chat: [], attendance: {}, schedule: {}, holidays: [],
+        config: { 
+            adminPin: "1111", chatPin: "ugd", qrData: "SISTEM-PRO-01",
+            rates: { biasa: 50000, besar: 100000 },
+            quotes: { Pagi: "Semangat!", Siang: "Fokus!", Malam: "Siaga!" },
+            shiftHours: { Pagi: { start: "08:00", end: "14:00" }, Siang: { start: "14:00", end: "20:00" }, Malam: { start: "20:00", end: "08:00" } }
+        }
+    };
+
+    // --- FUNGSI UTILITAS DASAR ---
+    function safeSetText(id, text) { var el = document.getElementById(id); if(el) el.innerText = text; }
+    function safeSetHTML(id, html) { var el = document.getElementById(id); if(el) el.innerHTML = html; }
+    function safeSetValue(id, val) { var el = document.getElementById(id); if(el) el.value = val; }
+    function safeSetChecked(id, val) { var el = document.getElementById(id); if(el) el.checked = !!val; }
+
+    function showLoading(s) { var l = document.getElementById('loading'); if(l) l.style.display = s ? 'flex' : 'none'; }
+    function showToast(m) { var t = document.getElementById('toast'), tm = document.getElementById('toast-msg'); if(tm) tm.innerText = m; if(t) { t.classList.add('show'); setTimeout(function(){ t.classList.remove('show'); }, 3000); } }
+
+    function timeToMin(t) { if(!t || typeof t !== 'string') return 0; var p = t.split(':'); return parseInt(p[0]) * 60 + (p[1] ? parseInt(p[1]) : 0); }
+    function getShiftData() { 
+        var now = new Date(), cur = now.getHours() * 60 + now.getMinutes(), sh = db.config.shiftHours;
+        if(cur >= timeToMin(sh.Pagi.start) && cur < timeToMin(sh.Pagi.end)) return {l:'Pagi', emoji:'☀️'};
+        if(cur >= timeToMin(sh.Siang.start) && cur < timeToMin(sh.Siang.end)) return {l:'Siang', emoji:'🌅'};
+        return {l:'Malam', emoji:'🌙'};
+    }
+    var formatDate = function(dObj) { var d = new Date(dObj); return isNaN(d) ? null : ("0"+d.getDate()).slice(-2)+"/"+("0"+(d.getMonth()+1)).slice(-2)+"/"+d.getFullYear(); };
+    var getTodayStr = function() { var n = new Date(); return ("0"+n.getDate()).slice(-2)+"/"+("0"+(n.getMonth()+1)).slice(-2)+"/"+n.getFullYear(); };
+
+    // --- FUNGSI RENDERING SUB-BAGIAN ---
+    function updateChatBadge() { 
+        var b = document.getElementById('chat-badge'), v = document.querySelector('.view-content.active')?.id; 
+        if(b && db.chat.length > db.lastReadChatCount && v !== 'view-chat') b.classList.remove('hidden'); 
+        else if(b){ b.classList.add('hidden'); if(v === 'view-chat') { db.lastReadChatCount = db.chat.length; localStorage.setItem('last_chat_count', db.lastReadChatCount); } } 
+    }
+
+    function renderChat() {
+        var chatC = document.getElementById('chat-container'); if(!chatC) return;
+        chatC.innerHTML = db.chat.map(function(m) {
+            var isMe = m.name === db.activeUser, sIco = m.status === 'sending' ? '✓' : '✓✓';
+            return '<div class="chat-bubble ' + (isMe ? 'chat-me' : 'chat-other') + ' shadow-sm"><div class="flex justify-between items-start gap-4"><p class="text-[8px] font-bold uppercase opacity-50">'+m.name+'</p>' + (isMe ? '<div class="flex gap-2"><span class="chat-action-btn" onclick="prepareEditChat(\''+m.msgId+'\', `'+m.message+'`)">✎</span><span class="chat-action-btn" onclick="deleteMessage(\''+m.msgId+'\')">✕</span></div>' : '') + '</div><div class="mt-1 font-medium text-[13px] leading-relaxed">'+m.message.replace(/\n/g, '<br>')+'</div><div class="chat-status"><span>'+m.time+'</span>' + (isMe ? '<span>'+sIco+'</span>' : '') + '</div></div>';
+        }).join('');
+        chatC.scrollTop = chatC.scrollHeight;
+    }
+
+    function renderArchive() {
+        var al = document.getElementById('rekap-archive-list'); if(!al) return;
+        var unique = {};
+        db.logs.forEach(function(l) { var pts = String(l.date).split('/'); if(pts.length === 3) { var moY = pts[1]+"-"+pts[2]; unique[moY] = { month: parseInt(pts[1]), year: parseInt(pts[2]) }; } });
+        var now = new Date(), curK = (now.getMonth()+1)+"-"+now.getFullYear(); delete unique[curK];
+        var months = Object.values(unique).sort(function(a,b){ return b.year - a.year || b.month - a.month; });
+        if(!months.length) { al.innerHTML = '<p class="text-[10px] text-slate-300 italic px-2 uppercase tracking-widest">Belum ada arsip riwayat.</p>'; return; }
+        al.innerHTML = months.map(function(m) {
+            var label = new Date(m.year, m.month - 1, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+            return '<div class="bg-white p-5 rounded-2xl border border-slate-100 flex justify-between items-center shadow-sm"><div><p class="text-[11px] font-extrabold text-slate-700 uppercase tracking-tight">'+label+'</p><p class="text-[9px] font-bold text-slate-400">Riwayat Presensi</p></div><button onclick="exportToExcel(\'rekap\', '+m.month+', '+m.year+')" class="bg-slate-50 text-violet-600 w-11 h-11 rounded-2xl flex items-center justify-center font-bold active:scale-90 shadow-sm transition-all hover:bg-violet-600 hover:text-white">📥</button></div>';
+        }).join('');
+    }
+
+    function updateLocalSch(name, day, value, cell) { 
+        if(!db.schedule[name]) db.schedule[name] = {}; 
+        db.schedule[name][day] = value; 
+        if(cell) cell.className = value ? "cell-"+value : ""; 
+    }
+    window.updateLocalSch = updateLocalSch;
+
+    function renderScheduleEditor() {
+        var c = document.getElementById('editor-jadwal-container'), si = document.getElementById('search-schedule-input'); if(!c) return;
+        var now = new Date(), yr = now.getFullYear(), mo = now.getMonth(), days = new Date(yr, mo+1, 0).getDate(), filter = si ? si.value.toUpperCase() : "";
+        var h = '<table class="editor-table"><thead><tr><th class="sticky-col">BIDAN</th>';
+        for(var i=1; i<=days; i++) h += '<th>'+i+'</th>';
+        h += '</tr></thead><tbody>';
+        db.officers.filter(function(n){ return n.toUpperCase().includes(filter); }).forEach(function(name) {
+            h += '<tr><td class="sticky-col uppercase font-bold text-slate-600">'+name+'</td>';
+            for(var i=1; i<=days; i++) {
+                var v = (db.schedule[name] && db.schedule[name][i]) ? db.schedule[name][i] : '';
+                h += '<td class="cell-'+v+'"><select onchange="updateLocalSch(\''+name+'\','+i+',this.value,this.parentElement)"><option value=""> </option><option value="P" '+(v==='P'?'selected':'')+'>P</option><option value="S" '+(v==='S'?'selected':'')+'>S</option><option value="M" '+(v==='M'?'selected':'')+'>M</option><option value="L" '+(v==='L'?'selected':'')+'>L</option><option value="V" '+(v==='V'?'selected':'')+'>V</option></select></td>';
+            }
+            h += '</tr>';
+        });
+        c.innerHTML = h + '</tbody></table>';
+    }
+
+    // --- FUNGSI RENDERING UTAMA ---
+    function render() {
+        var sh = getShiftData(), today = getTodayStr(), now = new Date();
+        safeSetText('shift-label', "Shift " + sh.l); safeSetText('shift-icon', sh.emoji);
+        
+        var tDay = now.getDate();
+        var shiftsArr = [{name:'Pagi',code:'P'}, {name:'Siang',code:'S'}, {name:'Malam',code:'M'}];
+        
+        var pSchHtml = '';
+        shiftsArr.forEach(function(s) {
+            var pOff = db.officers.filter(function(name){ return db.schedule[name] && db.schedule[name][tDay] === s.code; });
+            if(pOff.length > 0) pSchHtml += '<div class="py-4 flex gap-4"><div class="w-12 text-[8px] uppercase font-bold text-slate-400">'+s.name+'</div><div class="flex-1 space-y-1">' + pOff.map(function(n){ return '<div class="text-sm font-bold text-slate-700 uppercase">'+n+'</div>'; }).join('') + '</div></div>';
+        });
+        safeSetHTML('planned-schedule-list', pSchHtml || '<p class="text-center py-6 text-xs text-slate-300 italic uppercase">Kosong</p>');
+
+        var actHtml = '';
+        shiftsArr.forEach(function(s) {
+            var hasSc = db.logs.filter(function(l){ return (typeof l.date === 'string' && l.date.includes('/') ? l.date : formatDate(l.date)) === today && String(l.shift).trim().toLowerCase() === s.name.toLowerCase(); });
+            if(hasSc.length > 0) actHtml += '<div class="flex flex-wrap gap-2">' + hasSc.map(function(l){ return '<div class="bg-white px-3 py-2 rounded-2xl border border-emerald-100 flex items-center gap-2 shadow-sm"><div class="w-6 h-6 rounded-lg bg-emerald-500 text-white flex items-center justify-center text-[10px] font-bold">'+l.name[0]+'</div><div class="flex flex-col"><span class="text-[10px] font-bold uppercase">'+l.name+'</span><span class="text-[7px] text-emerald-500 font-bold">'+l.time+'</span></div></div>'; }).join('') + '</div>';
+        });
+        safeSetHTML('current-duty-list', actHtml || '<p class="text-center py-4 text-xs text-slate-400 italic uppercase font-bold">Belum ada absen</p>');
+
+        var yrC = now.getFullYear(), moC = now.getMonth(), daysC = new Date(yrC, moC + 1, 0).getDate();
+        safeSetText('rekap-month-label', now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }));
+        var rH = '<table class="editor-table"><thead><tr><th class="sticky-col">BIDAN</th>';
+        for(var d=1; d<=daysC; d++) rH += '<th class="' + (new Date(yrC, moC, d).getDay() === 0 ? 'text-sunday' : '') + '">' + d + '</th>';
+        rH += '<th class="bg-violet-600 text-white px-2">TOT</th></tr></thead><tbody>';
+        db.officers.forEach(function(n) {
+            var key = n.trim().toUpperCase(), att = db.attendance[key] || {}; 
+            rH += '<tr><td class="sticky-col uppercase font-bold text-slate-700">'+n+'</td>';
+            for(var d=1; d<=daysC; d++) rH += '<td class="cell-'+(att[d]||'')+' font-bold">'+(att[d]||'')+'</td>';
+            rH += '<td class="font-extrabold text-violet-600">'+Object.keys(att).length+'</td></tr>';
+        });
+        safeSetHTML('rekap-table-container', rH + '</tbody></table>');
+
+        renderChat(); renderArchive(); renderScheduleEditor();
+    }
+
+    function syncUI() {
+        safeSetText('user-display-name', db.activeUser || "Pilih Identitas");
+        safeSetText('account-view-name', db.activeUser || "Guest Account");
+        var lb = document.getElementById('logout-btn'), ps = document.getElementById('section-planned-schedule'), as = document.getElementById('section-actual-duty'), ls = document.getElementById('section-login');
+        if(db.activeUser) { if(lb) lb.classList.remove('hidden'); if(ps) ps.classList.remove('hidden'); if(as) as.classList.remove('hidden'); if(ls) ls.classList.add('hidden'); }
+        else { if(lb) lb.classList.add('hidden'); if(ps) ps.classList.add('hidden'); if(as) as.classList.add('hidden'); if(ls) ls.classList.remove('hidden'); }
+        var sa = document.getElementById('settings-auth-container'), sp = document.getElementById('settings-protected-content');
+        if(db.isSettingsAuth){ if(sa) sa.classList.add('hidden'); if(sp) sp.classList.remove('hidden'); } else { if(sa) sa.classList.remove('hidden'); if(sp) sp.classList.add('hidden'); }
+        var ca = document.getElementById('chat-auth-container'), cp = document.getElementById('chat-protected-content');
+        if(db.isChatAuth){ if(ca) ca.classList.add('hidden'); if(cp) cp.classList.remove('hidden'); } else { if(ca) ca.classList.remove('hidden'); if(cp) cp.classList.add('hidden'); }
+        var sel = document.getElementById('select-onboarding'); if(sel) sel.innerHTML = db.officers.length ? '<option value="">-- PILIH IDENTITAS --</option>' + db.officers.map(function(o){ return '<option value="'+o+'" '+(o===db.activeUser?'selected':'')+'>'+o+'</option>'; }).join('') : '<option value="">Daftar Kosong</option>';
+    }
+
+    // --- SINKRONISASI DATA DAN CLOUD ---
+    async function loadData(mode) {
+        if(mode !== 'background') showLoading(true);
+        try {
+            var r = await fetch(WEB_APP_URL + "?action=getData");
+            var d = await r.json();
+            db.officers = d.officers || []; db.logs = d.logs || []; db.chat = d.chat || [];
+            db.schedule = d.schedule || {}; if(d.config) db.config = Object.assign(db.config, d.config);
+            db.holidays = d.holidays || [];
+            
+            db.attendance = {};
+            var now = new Date(), curMo = now.getMonth(), curYr = now.getFullYear();
+            db.logs.forEach(function(l) {
+                if (!l.date || !l.name) return;
+                var pts = String(l.date).split('/');
+                if(pts.length < 3) return;
+                var logD = new Date(parseInt(pts[2]), parseInt(pts[1]) - 1, parseInt(pts[0]));
+                if (!isNaN(logD) && logD.getMonth() === curMo && logD.getFullYear() === curYr) {
+                    var key = String(l.name).trim().toUpperCase();
+                    if (!db.attendance[key]) db.attendance[key] = {};
+                    db.attendance[key][logD.getDate()] = l.shift ? l.shift[0].toUpperCase() : 'V';
+                }
+            });
+
+            updateChatBadge(); render(); syncUI();
+            if(db.isSettingsAuth) { fillConfigInputs(); renderScheduleEditor(); }
+        } catch(e) { console.error("Error LoadData:", e); } finally { showLoading(false); }
+    }
+
+    async function postToCloud(action, payload) {
+        try {
+            var r = await fetch(WEB_APP_URL, { method: "POST", body: JSON.stringify({ action: action, payload: payload }) });
+            var res = await r.json();
+            if (res.status === 'success') { await loadData('background'); return true; }
+            return false;
+        } catch(e) { return false; }
+    }
+
+    function fillConfigInputs() {
+        var c = db.config;
+        safeSetValue('cfg-admin-pin', c.adminPin); safeSetValue('cfg-chat-pin', c.chatPin); safeSetValue('cfg-qr-data', c.qrData);
+        if(c.shiftHours) {
+            safeSetValue('cfg-shift-pagi-start', c.shiftHours.Pagi.start); safeSetValue('cfg-shift-pagi-end', c.shiftHours.Pagi.end);
+            safeSetValue('cfg-shift-siang-start', c.shiftHours.Siang.start); safeSetValue('cfg-shift-siang-end', c.shiftHours.Siang.end);
+            safeSetValue('cfg-shift-malam-start', c.shiftHours.Malam.start); safeSetValue('cfg-shift-malam-end', c.shiftHours.Malam.end);
+        }
+        safeSetValue('cfg-rate-biasa', c.rates.biasa); safeSetValue('cfg-rate-besar', c.rates.besar);
+        if(c.gpsEnabled !== undefined) { safeSetChecked('cfg-gps-toggle', c.gpsEnabled); safeSetValue('cfg-gps-lat', c.lat); safeSetValue('cfg-gps-lng', c.lng); safeSetValue('cfg-gps-radius', c.radius); }
+        updateQRPreview(c.qrData);
+        var listH = document.getElementById('list-holidays');
+        if (listH) listH.innerHTML = db.holidays.map(function(h, i){ return '<div class="flex justify-between items-center p-3 bg-slate-50 border rounded-2xl text-[11px] font-bold text-slate-700"><span>'+h+'</span><button onclick="removeHoliday('+i+')" class="text-rose-500 font-extrabold px-2">HAPUS</button></div>'; }).join('');
+    }
+
+    async function saveFullConfigCloud() {
+        var c = db.config;
+        c.adminPin = document.getElementById('cfg-admin-pin').value;
+        c.chatPin = document.getElementById('cfg-chat-pin').value;
+        c.qrData = document.getElementById('cfg-qr-data').value;
+        c.gpsEnabled = document.getElementById('cfg-gps-toggle').checked;
+        c.lat = document.getElementById('cfg-gps-lat').value; c.lng = document.getElementById('cfg-gps-lng').value; c.radius = parseInt(document.getElementById('cfg-gps-radius').value);
+        c.rates = { biasa: parseInt(document.getElementById('cfg-rate-biasa').value), besar: parseInt(document.getElementById('cfg-rate-besar').value) };
+        c.shiftHours = { 
+            Pagi: { start: document.getElementById('cfg-shift-pagi-start').value, end: document.getElementById('cfg-shift-pagi-end').value },
+            Siang: { start: document.getElementById('cfg-shift-siang-start').value, end: document.getElementById('cfg-shift-siang-end').value },
+            Malam: { start: document.getElementById('cfg-shift-malam-start').value, end: document.getElementById('cfg-shift-malam-end').value }
+        };
+        var res = await postToCloud('updateFullConfig', { officers: db.officers, config: db.config, schedule: db.schedule, holidays: db.holidays });
+        if(res) showToast("Perubahan Disimpan!");
+    }
+
+    // --- INTERAKSI NAVIGASI ---
+    function showView(v) { 
+        document.querySelectorAll('.view-content').forEach(function(el){ el.classList.remove('active'); }); 
+        var target = document.getElementById('view-'+v); if(target) target.classList.add('active'); 
+        document.querySelectorAll('.nav-btn').forEach(function(btn){ btn.classList.remove('text-violet-600', 'active'); btn.classList.add('text-slate-300'); }); 
+        var nBtn = document.getElementById('nav-'+v); if(nBtn) { nBtn.classList.add('text-violet-600', 'active'); nBtn.classList.remove('text-slate-300'); } 
+        if(v === 'rekap') loadData('background'); if(v === 'chat') { renderChat(); updateChatBadge(); }
+        document.getElementById('main-scroll').scrollTop = 0;
+    }
+
+    function lockAccount() { var v = document.getElementById('select-onboarding').value; if(!v || v === "Memuat data...") return showToast("Pilih identitas!"); db.activeUser=v; localStorage.setItem('presensi_user', v); syncUI(); render(); showToast("Berhasil Masuk"); }
+    function logout() { localStorage.removeItem('presensi_user'); db.activeUser=null; syncUI(); render(); showView('home'); }
+    function verifyChatPin() { if(document.getElementById('chat-pin-input').value === db.config.chatPin) { db.isChatAuth=true; localStorage.setItem('is_chat_auth','true'); syncUI(); } else showToast("Pin Salah"); }
+    function verifySettingsPin() { if(document.getElementById('settings-pin-input').value === db.config.adminPin) { db.isSettingsAuth=true; localStorage.setItem('is_admin_auth','true'); syncUI(); loadData(); } else showToast("Pin Salah"); }
+    function logoutChat() { db.isChatAuth=false; localStorage.removeItem('is_chat_auth'); syncUI(); }
+    function logoutSettings() { db.isSettingsAuth=false; localStorage.removeItem('is_admin_auth'); syncUI(); }
+    function addOfficer() { var i = document.getElementById('input-officer'); if(i.value.trim()){ db.officers.push(i.value.trim().toUpperCase()); i.value = ''; render(); } }
+    function removeOfficer(idx) { if(confirm("Hapus?")) { var n = db.officers[idx]; db.officers.splice(idx,1); if(db.schedule[n]) delete db.schedule[n]; render(); renderScheduleEditor(); } }
+    function addHoliday() { var i = document.getElementById('input-holiday'); if(i.value){ var p = i.value.split('-'); db.holidays.push(p[2]+"/"+p[1]+"/"+p[0]); i.value = ''; fillConfigInputs(); } }
+    function removeHoliday(idx) { db.holidays.splice(idx, 1); fillConfigInputs(); }
+    function resetScheduleTable() { if(confirm("Hapus jadwal?")) { db.schedule = {}; renderScheduleEditor(); showToast("Dibersihkan"); } }
+    function togglePlannedSchedule() { document.getElementById('planned-schedule-container').classList.toggle('open'); document.getElementById('icon-planned-schedule').classList.toggle('rotate'); }
+    function togglePanel(id) { document.getElementById(id).classList.toggle('open'); document.getElementById('icon-'+id).classList.toggle('rotate'); }
+    function updateQRPreview(v) { var img = document.getElementById('qr-preview-img'); if(img && v) img.src = "https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=" + encodeURIComponent(v); }
+    function prepareEditChat(id, text) { db.isEditingChatId = id; document.getElementById('chat-input').value = text; document.getElementById('send-chat-btn').innerText = "💾"; document.getElementById('chat-input').focus(); }
+    async function deleteMessage(id) { if (!confirm("Hapus pesan?")) return; db.chat = db.chat.filter(function(m){ return m.msgId !== id; }); renderChat(); await postToCloud('deleteChat', { msgId: id }); }
+    function openPatientModal() { document.getElementById('modal-patient').style.display = 'flex'; }
+    function closePatientModal() { document.getElementById('modal-patient').style.display = 'none'; }
+    function sendPatientStatus() {
+        var n = document.getElementById('pst-nama').value, u = document.getElementById('pst-usia').value, g = document.getElementById('pst-gds').value, k = document.getElementById('pst-kondisi').value;
+        if(!n) return showToast("Isi nama pasien");
+        document.getElementById('chat-input').value = "📋 *STATUS PASIEN*\n👤 Nama: "+n+"\n🎂 Usia: "+(u||'-')+" Thn\n💉 GDS/TD: "+(g||'-')+"\n🏥 Kondisi: "+(k||'-');
+        closePatientModal(); sendMessage();
+    }
+
+    async function exportToExcel(type, targetMonth, targetYear) {
+        var now = new Date(), m = targetMonth || (now.getMonth() + 1), y = targetYear || now.getFullYear();
+        var label = new Date(y, m - 1, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }), dInM = new Date(y, m, 0).getDate();
+        var targetAtt = {};
+        db.logs.forEach(function(l) { var pts = String(l.date).split('/'); if(pts.length === 3 && parseInt(pts[1]) === m && parseInt(pts[2]) === y) { var key = String(l.name).trim().toUpperCase(); if(!targetAtt[key]) targetAtt[key] = {}; targetAtt[key][parseInt(pts[0])] = l.shift ? l.shift[0].toUpperCase() : 'V'; } });
+        var h = '<html><head><meta charset="utf-8"></head><body><h2 style="text-align: center; font-family: Arial;">'+(type==='rekap'?'REKAP PRESENSI':'JADWAL JAGA')+'</h2><table border="1" style="border-collapse: collapse; font-family: Arial;"><tr style="background-color: #7c3aed; color: white;"><th>NAMA</th>';
+        for (var d = 1; d <= dInM; d++) h += '<th style="width: 30px; text-align: center;">'+d+'</th>';
+        h += '<th>TOTAL</th></tr>';
+        db.officers.forEach(function(name) {
+            var data = type === 'rekap' ? (targetAtt[name.trim().toUpperCase()] || {}) : (db.schedule[name] || {});
+            h += '<tr><td style="width: 200px; font-weight: bold; padding: 5px;">'+name+'</td>';
+            for (var d = 1; d <= dInM; d++) {
+                var val = data[d] || "", bg = "";
+                if(val==='P') bg="#f5f3ff"; else if(val==='S') bg="#fffbeb"; else if(val==='M') bg="#eff6ff"; else if(val==='L') bg="#fff1f2";
+                h += '<td style="text-align: center; background-color: '+bg+'; font-weight: bold;">'+val+'</td>';
+            }
+            if(type === 'rekap') h += '<td style="text-align: center; font-weight: bold; color: #7c3aed;">'+Object.keys(data).length+'</td></tr>';
+        });
+        h += '</table></body></html>';
+        var blob = new Blob([h], { type: 'application/vnd.ms-excel' }), a = document.createElement("a");
+        a.href = URL.createObjectURL(blob); a.download = type+"_"+label.replace(/\s+/g, '_')+".xls"; a.click();
+    }
+
+    var h5q;
+    async function openScanModal() {
+        if(!db.activeUser) return; var modal = document.getElementById('modal-scan'); if(modal) modal.style.display = 'flex';
+        try { if(!h5q) h5q = new Html5Qrcode("reader"); try { await h5q.stop(); } catch(e) {}
+            await h5q.start({ facingMode: "environment" }, { fps: 15, qrbox: 250 }, async function(msg){ if(msg === db.config.qrData) { await h5q.stop(); closeModal(); doPresensi(); } else { showToast("QR Salah!"); } });
+        } catch (err) { showToast("Kamera Error"); }
+    }
+    async function closeModal() { if(h5q) { try { await h5q.stop(); } catch(e) {} } var modal = document.getElementById('modal-scan'); if(modal) modal.style.display = 'none'; }
+    async function doPresensi() {
+        var payload = { name: db.activeUser, shift: getShiftData().l, date: getTodayStr(), time: new Date().toLocaleTimeString('id-ID', { hour:'2-digit', minute:'2-digit', hour12:false }) };
+        var success = await postToCloud('saveScan', payload);
+        if(success) { if(db.config.voice) { var utter = new SpeechSynthesisUtterance("Absensi Berhasil"); utter.lang = 'id-ID'; window.speechSynthesis.speak(utter); } showToast("Presensi Berhasil!"); }
+    }
+
+    function tick() { var n = new Date(); safeSetText('clock', n.toLocaleTimeString('id-ID', { hour:'2-digit', minute:'2-digit' })); safeSetText('date-label', n.toLocaleDateString('id-ID', { weekday:'long', day:'2-digit', month:'long' })); }
+    
+    window.onload = function() { tick(); setInterval(tick, 1000); loadData(); };
+</script>
+</body>
+</html>
